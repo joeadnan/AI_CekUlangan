@@ -1,0 +1,22 @@
+# File rahasia & environment
+.env
+.env.local
+.env.production
+
+# Folder dependensi & hasil build
+node_modules/
+vendor/
+dist/
+build/
+__pycache__/
+
+# File log & sementara
+*.log
+*.tmp
+temp/
+
+# File bawaan OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

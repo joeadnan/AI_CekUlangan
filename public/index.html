@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Koreksi Ulangan Otomatis (PG & Esai)</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div>
+        <h1>SmartGrade AI</h1>
+        <p class="subtitle">Koreksi Otomatis Lembar Jawaban Pilihan Ganda & Esai</p>
+      </div>
+      <nav class="tabs">
+        <button class="tab-btn active" data-tab="tab-setup">1. Kunci & Rubrik</button>
+        <button class="tab-btn" data-tab="tab-grade">2. Koreksi Lembar</button>
+        <button class="tab-btn" data-tab="tab-recap">3. Rekap Nilai</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- TAB 1: KUNCI JAWABAN & RUBRIK -->
+    <section id="tab-setup" class="tab-panel active">
+      <div class="card">
+        <div class="card-header">
+          <h2>Pengaturan Paket Ujian</h2>
+          <button id="btn-load-sample" class="btn btn-secondary">Muat Contoh Soal IPA</button>
+        </div>
+
+        <div class="grid-3">
+          <div class="form-group">
+            <label>Judul Ulangan</label>
+            <input type="text" id="exam-title" value="Ulangan Harian 1" />
+          </div>
+          <div class="form-group">
+            <label>Mata Pelajaran</label>
+            <input type="text" id="exam-subject" value="Ilmu Pengetahuan Alam" />
+          </div>
+          <div class="form-group">
+            <label>KKM (Batas Tuntas)</label>
+            <input type="number" id="exam-kkm" value="75" min="0" max="100" />
+          </div>
+        </div>
+
+        <div class="grid-3">
+          <div class="form-group">
+            <label>Bobot Pilihan Ganda (%)</label>
+            <input type="number" id="weight-pg" value="60" min="0" max="100" />
+          </div>
+          <div class="form-group">
+            <label>Bobot Esai (%)</label>
+            <input type="number" id="weight-essay" value="40" min="0" max="100" />
+          </div>
+          <div class="form-group">
+            <label>Jumlah Soal PG</label>
+            <div class="inline-row">
+              <input type="number" id="pg-count" value="10" min="1" max="50" />
+              <button id="btn-generate-pg" class="btn btn-secondary">Set</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Kunci Jawaban Pilihan Ganda</h3>
+          <div id="pg-key-list" class="pg-grid"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3>Rubrik Penilaian Esai</h3>
+            <button id="btn-add-essay" class="btn btn-secondary">+ Tambah Soal Esai</button>
+          </div>
+          <div id="essay-rubric-list" class="stack"></div>
+        </div>
+      </div>
+
+      <div class="actions-right">
+        <button id="btn-save-exam" class="btn btn-primary">Simpan Kunci & Rubrik ke Database</button>
+      </div>
+    </section>
+
+    <!-- TAB 2: PEMINDAIAN & KOREKSI AI -->
+    <section id="tab-grade" class="tab-panel">
+      <div class="grid-2">
+        <div class="card">
+          <h3>1. Unggah / Foto Lembar Jawaban</h3>
+          <div class="upload-box" id="drop-zone">
+            <input type="file" id="file-input" accept="image/*" capture="environment" hidden />
+            <p>Klik untuk memilih foto atau ambil gambar dari kamera HP</p>
+            <button id="btn-pick-file" class="btn btn-secondary">Pilih / Ambil Foto</button>
+          </div>
+
+          <div id="preview-wrapper" class="preview-wrapper hidden">
+            <img id="preview-img" alt="Preview Lembar Jawaban" />
+          </div>
+
+          <button id="btn-process-ai" class="btn btn-primary full-width" disabled>
+            Proses Koreksi Otomatis dengan AI
+          </button>
+          <p id="ai-status" class="status-text"></p>
+        </div>
+
+        <div class="card">
+          <h3>2. Hasil Koreksi & Validasi Guru</h3>
+          <div class="grid-2">
+            <div class="form-group">
+              <label>Nama Siswa</label>
+              <input type="text" id="student-name" placeholder="Otomatis / ketik manual" />
+            </div>
+            <div class="form-group">
+              <label>Kelas</label>
+              <input type="text" id="student-class" placeholder="Contoh: VIII-A" />
+            </div>
+          </div>
+
+          <div id="grading-result-box" class="hidden">
+            <div class="score-banner">
+              <div>
+                <span>Skor PG</span>
+                <strong id="res-pg-score">0</strong>
+              </div>
+              <div>
+                <span>Skor Esai</span>
+                <strong id="res-essay-score">0</strong>
+              </div>
+              <div class="highlight">
+                <span>Nilai Akhir</span>
+                <strong id="res-final-score">0</strong>
+              </div>
+            </div>
+
+            <h4>Detail Pilihan Ganda</h4>
+            <div id="detail-pg-list" class="pg-badges"></div>
+
+            <h4>Detail Esai (Dapat Disesuaikan Manual)</h4>
+            <div id="detail-essay-list" class="stack"></div>
+
+            <button id="btn-save-result" class="btn btn-primary full-width">Simpan Nilai ke Rekap Kelas</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: REKAP NILAI -->
+    <section id="tab-recap" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <h2>Rekapitulasi Nilai Siswa</h2>
+          <button id="btn-export-csv" class="btn btn-secondary">Export Excel (CSV)</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>No</th>
+                <th>Nama Siswa</th>
+                <th>Kelas</th>
+                <th>PG Benar</th>
+                <th>Nilai PG</th>
+                <th>Nilai Esai</th>
+                <th>Nilai Akhir</th>
+                <th>Status</th>
+                <th>Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="recap-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
