@@ -1,7 +1,6 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
-import fs from 'fs';
 import { createClient } from '@libsql/client';
 import { GoogleGenAI } from '@google/genai';
 
@@ -11,27 +10,65 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 app.use(cors());
-app.use(express.json({ limit: '15mb' })); // Mendukung upload foto resolusi tinggi (Base64)
+app.use(express.json({ limit: '15mb' }));
 app.use(express.static('public'));
 
-// Inisialisasi Database (SQLite / Turso)
+// Inisialisasi Database (Gunakan Turso Cloud di Vercel, atau /tmp untuk fallback darurat)
 const db = createClient({
-  url: process.env.DATABASE_URL || 'file:local_ulangan.db',
+  url: process.env.DATABASE_URL || 'file:/tmp/local_ulangan.db',
   authToken: process.env.DATABASE_AUTH_TOKEN || undefined,
 });
 
-// Inisialisasi Gemini AI SDK
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
-// Jalankan migrasi tabel otomatis saat server menyala
+// Jalankan migrasi tabel langsung dari string SQL (aman untuk Serverless Vercel)
+let dbInitialized = false;
 async function initDB() {
-  const schema = fs.readFileSync('./schema.sql', 'utf8');
-  const statements = schema.split(';').map(s => s.trim()).filter(Boolean);
+  if (dbInitialized) return;
+  const statements = [
+    `CREATE TABLE IF NOT EXISTS exams (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      pg_weight INTEGER NOT NULL DEFAULT 60,
+      essay_weight INTEGER NOT NULL DEFAULT 40,
+      kkm INTEGER NOT NULL DEFAULT 75,
+      pg_keys_json TEXT NOT NULL,
+      essay_rubrics_json TEXT NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )`,
+    `CREATE TABLE IF NOT EXISTS results (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      exam_id INTEGER NOT NULL,
+      student_name TEXT NOT NULL,
+      student_class TEXT NOT NULL,
+      pg_correct INTEGER NOT NULL,
+      pg_total INTEGER NOT NULL,
+      pg_score REAL NOT NULL,
+      essay_score REAL NOT NULL,
+      final_score REAL NOT NULL,
+      status TEXT NOT NULL,
+      detail_json TEXT NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (exam_id) REFERENCES exams(id) ON DELETE CASCADE
+    )`
+  ];
   for (const stmt of statements) {
     await db.execute(stmt);
   }
-  console.log('Database siap digunakan.');
+  dbInitialized = true;
 }
+
+// Middleware pastikan tabel siap sebelum request API diproses
+app.use('/api', async (req, res, next) => {
+  try {
+    await initDB();
+    next();
+  } catch (err) {
+    console.error('DB Init Error:', err);
+    res.status(500).json({ error: 'Gagal koneksi database: ' + err.message });
+  }
+});
 
 // ENDPOINT 1: Simpan / Ambil Kunci Jawaban Ujian
 app.post('/api/exams', async (req, res) => {
@@ -67,7 +104,6 @@ app.get('/api/exams/latest', async (req, res) => {
 app.post('/api/grade', async (req, res) => {
   try {
     const { imageBase64, mimeType, pgKeys, essayRubrics } = req.body;
-
     if (!imageBase64) {
       return res.status(400).json({ error: 'Gambar lembar jawaban wajib diunggah.' });
     }
@@ -146,6 +182,11 @@ app.delete('/api/results/:id', async (req, res) => {
   }
 });
 
-initDB().then(() => {
-  app.listen(PORT, () => console.log(`Server berjalan di http://localhost:${PORT}`));
-});
+// Jalankan listen HANYA saat development lokal (bukan di Vercel)
+if (!process.env.VERCEL) {
+  initDB().then(() => {
+    app.listen(PORT, () => console.log(`Server berjalan di http://localhost:${PORT}`));
+  });
+}
+
+export default app;
