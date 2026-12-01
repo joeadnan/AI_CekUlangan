@@ -92,7 +92,7 @@ input, select, textarea {
 .btn-primary:hover { background: var(--primary-hover); }
 .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-secondary { background: var(--secondary); color: var(--text); }
-.btn-danger { background: var(--danger); color: #fff; padding: 4px 10px; font-size: 0.8rem; }
+.btn-danger { background: var(--danger); color: #fff; padding: 6px 12px; font-size: 0.85rem; }
 .full-width { width: 100%; margin-top: 12px; }
 .actions-right { display: flex; justify-content: flex-end; margin-bottom: 30px; }
 
@@ -109,7 +109,51 @@ input, select, textarea {
   text-align: center;
   margin-bottom: 14px;
 }
-.preview-wrapper img { max-width: 100%; max-height: 320px; border-radius: 8px; border: 1px solid var(--border); }
+
+.preview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.preview-item {
+  position: relative;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--bg);
+}
+.preview-item img {
+  width: 100%;
+  height: 150px;
+  object-fit: cover;
+  display: block;
+}
+.preview-item .page-badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  background: var(--primary);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 4px;
+}
+.preview-item .remove-page-btn {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: var(--danger);
+  color: #fff;
+  border: none;
+  border-radius: 4px;
+  width: 22px;
+  height: 22px;
+  cursor: pointer;
+  font-weight: bold;
+}
+
 .hidden { display: none !important; }
 .status-text { margin-top: 10px; font-size: 0.9rem; color: var(--primary); font-weight: 600; }
 

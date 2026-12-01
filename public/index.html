@@ -127,4 +127,55 @@
               </div>
               <div>
                 <span>Skor Esai</span>
-                <strong id="
+                <strong id="res-essay-score">0</strong>
+              </div>
+              <div class="highlight">
+                <span>Nilai Akhir</span>
+                <strong id="res-final-score">0</strong>
+              </div>
+            </div>
+
+            <h4>Detail Pilihan Ganda</h4>
+            <div id="detail-pg-list" class="pg-badges"></div>
+
+            <h4>Detail Esai (Dapat Disesuaikan Manual)</h4>
+            <div id="detail-essay-list" class="stack"></div>
+
+            <button id="btn-save-result" class="btn btn-primary full-width">Simpan Nilai ke Rekap Kelas</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: REKAP NILAI -->
+    <section id="tab-recap" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <h2>Rekapitulasi Nilai Siswa</h2>
+          <button id="btn-export-csv" class="btn btn-secondary">Export Excel (CSV)</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>No</th>
+                <th>Nama Siswa</th>
+                <th>Kelas</th>
+                <th>PG Benar</th>
+                <th>Nilai PG</th>
+                <th>Nilai Esai</th>
+                <th>Nilai Akhir</th>
+                <th>Status</th>
+                <th>Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="recap-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

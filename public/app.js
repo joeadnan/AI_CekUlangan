@@ -2,7 +2,7 @@ const state = {
   examId: null,
   pgKeys: {},
   essayRubrics: [],
-  images: [], // Menyimpan array: [{ base64, mimeType, previewUrl }]
+  images: [],
   lastGradingDetail: null,
   recapList: []
 };
@@ -143,7 +143,7 @@ document.getElementById('btn-save-exam').addEventListener('click', async () => {
   }
 });
 
-// Helper Kompresi Gambar Otomatis (Max 1080px agar aman saat kirim multi-halaman ke Vercel)
+// Helper Kompresi Gambar Otomatis
 function compressImageFile(file, maxDimension = 1080, quality = 0.80) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -242,7 +242,7 @@ fileInput.addEventListener('change', async e => {
   }
 });
 
-// Kirim Semua Halaman ke Backend untuk Dikoreksi AI (Gemini Utama / OpenRouter Fallback)
+// Kirim Semua Halaman ke Backend untuk Dikoreksi AI
 document.getElementById('btn-process-ai').addEventListener('click', async () => {
   const btnProcess = document.getElementById('btn-process-ai');
   const statusEl = document.getElementById('ai-status');
@@ -282,7 +282,6 @@ function renderGradingResult(aiData) {
   if (aiData.detectedName) document.getElementById('student-name').value = aiData.detectedName;
   if (aiData.detectedClass) document.getElementById('student-class').value = aiData.detectedClass;
 
-  // Hitung PG
   const pgContainer = document.getElementById('detail-pg-list');
   pgContainer.innerHTML = '';
   let correctCount = 0;
@@ -298,7 +297,6 @@ function renderGradingResult(aiData) {
     pgContainer.appendChild(span);
   });
 
-  // Render Esai
   const essayContainer = document.getElementById('detail-essay-list');
   essayContainer.innerHTML = '';
   (aiData.essayResults || []).forEach((item, idx) => {
@@ -325,6 +323,7 @@ function renderGradingResult(aiData) {
 }
 
 function recalculateTotal() {
+  if (!state.lastGradingDetail) return;
   const { correctCount, totalPg } = state.lastGradingDetail;
   const pgScore = totalPg > 0 ? (correctCount / totalPg) * 100 : 0;
 
@@ -347,7 +346,7 @@ function recalculateTotal() {
   state.lastGradingDetail.computed = { pgScore, essayScore, finalScore };
 }
 
-// Fungsi Reset Lembar Kerja Koreksi untuk Siswa Berikutnya
+// Reset Form Setelah Nilai Disimpan
 function resetGradingWorkspace() {
   state.images = [];
   state.lastGradingDetail = null;
@@ -362,8 +361,7 @@ function resetGradingWorkspace() {
   document.getElementById('detail-essay-list').innerHTML = '';
   document.getElementById('grading-result-box').classList.add('hidden');
 
-  const statusEl = document.getElementById('ai-status');
-  statusEl.textContent = 'Nilai tersimpan! Silakan unggah lembar jawaban siswa berikutnya.';
+  document.getElementById('ai-status').textContent = 'Nilai tersimpan! Silakan unggah lembar jawaban siswa berikutnya.';
 }
 
 // Simpan Nilai Siswa ke Database & Otomatis Reset Form
@@ -421,23 +419,28 @@ document.getElementById('btn-save-result').addEventListener('click', async () =>
 
 // Muat Tabel Rekap Nilai
 async function loadRecap() {
-  const res = await fetch('/api/results');
-  const rows = await res.json();
-  state.recapList = rows;
-  const tbody = document.getElementById('recap-tbody');
-  tbody.innerHTML = rows.map((r, i) => `
-    <tr>
-      <td>${i + 1}</td>
-      <td>${r.student_name}</td>
-      <td>${r.student_class}</td>
-      <td>${r.pg_correct}/${r.pg_total}</td>
-      <td>${r.pg_score.toFixed(1)}</td>
-      <td>${r.essay_score.toFixed(1)}</td>
-      <td><strong>${r.final_score}</strong></td>
-      <td><span class="${r.status === 'Tuntas' ? 'badge-ok' : 'badge-no'}">${r.status}</span></td>
-      <td><button class="btn btn-danger" onclick="deleteResult(${r.id})">Hapus</button></td>
-    </tr>
-  `).join('');
+  try {
+    const res = await fetch('/api/results');
+    const rows = await res.json();
+    if (!Array.isArray(rows)) return;
+    state.recapList = rows;
+    const tbody = document.getElementById('recap-tbody');
+    tbody.innerHTML = rows.map((r, i) => `
+      <tr>
+        <td>${i + 1}</td>
+        <td>${r.student_name}</td>
+        <td>${r.student_class}</td>
+        <td>${r.pg_correct}/${r.pg_total}</td>
+        <td>${Number(r.pg_score).toFixed(1)}</td>
+        <td>${Number(r.essay_score).toFixed(1)}</td>
+        <td><strong>${r.final_score}</strong></td>
+        <td><span class="${r.status === 'Tuntas' ? 'badge-ok' : 'badge-no'}">${r.status}</span></td>
+        <td><button class="btn btn-danger" onclick="deleteResult(${r.id})">Hapus</button></td>
+      </tr>
+    `).join('');
+  } catch (err) {
+    console.error('Gagal memuat rekap:', err);
+  }
 }
 
 window.deleteResult = async (id) => {
@@ -458,7 +461,7 @@ document.getElementById('btn-export-csv').addEventListener('click', () => {
   a.click();
 });
 
-// Auto-Load Paket Ujian Terakhir dari Database saat Halaman Dibuka
+// Auto-Load Paket Ujian Terakhir dari Database
 async function loadLatestExam() {
   try {
     const res = await fetch('/api/exams/latest');

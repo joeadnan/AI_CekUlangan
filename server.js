@@ -17,7 +17,7 @@ const PORT = process.env.PORT || 3000;
 app.use(cors());
 app.use(express.json({ limit: '15mb' }));
 
-// file statis (style.css, app.js) dengan path absolute
+// Sajikan file statis (style.css, app.js) dengan path absolut
 app.use(express.static(path.join(__dirname, 'public')));
 
 // Route eksplisit untuk halaman utama
@@ -25,7 +25,7 @@ app.get('/', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-// Inisialisasi Database (Gunakan Turso Cloud di Vercel, atau /tmp untuk fallback darurat)
+// Inisialisasi Database (Turso Cloud di Vercel, atau /tmp lokal)
 const db = createClient({
   url: process.env.DATABASE_URL || 'file:/tmp/local_ulangan.db',
   authToken: process.env.DATABASE_AUTH_TOKEN || undefined,
@@ -33,7 +33,6 @@ const db = createClient({
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
-// Jalankan migrasi tabel langsung dari string SQL (aman untuk Serverless Vercel)
 let dbInitialized = false;
 async function initDB() {
   if (dbInitialized) return;
@@ -71,7 +70,6 @@ async function initDB() {
   dbInitialized = true;
 }
 
-// Middleware pastikan tabel siap sebelum request API diproses
 app.use('/api', async (req, res, next) => {
   try {
     await initDB();
@@ -82,31 +80,35 @@ app.use('/api', async (req, res, next) => {
   }
 });
 
-// --- FUNGSI HELPER AI 1: GEMINI API (UTAMA) ---
-async function gradeWithGemini(imageBase64, mimeType, prompt) {
+// --- AI 1: GEMINI API MULTI-HALAMAN (UTAMA) ---
+async function gradeWithGemini(images, prompt) {
   if (!process.env.GEMINI_API_KEY) {
     throw new Error('GEMINI_API_KEY belum diatur.');
   }
 
+  const imageParts = images.map(img => ({
+    inlineData: { data: img.base64, mimeType: img.mimeType || 'image/jpeg' }
+  }));
+
   const response = await ai.models.generateContent({
     model: 'gemini-2.5-flash',
-    contents: [
-      { inlineData: { data: imageBase64, mimeType: mimeType || 'image/jpeg' } },
-      prompt
-    ],
+    contents: [...imageParts, prompt],
     config: { responseMimeType: 'application/json' }
   });
 
   return JSON.parse(response.text);
 }
 
-// --- FUNGSI HELPER AI 2: OPENROUTER VISION GRATIS (CADANGAN) ---
-async function gradeWithOpenRouter(imageBase64, mimeType, prompt) {
+// --- AI 2: OPENROUTER VISION GRATIS MULTI-HALAMAN (CADANGAN) ---
+async function gradeWithOpenRouter(images, prompt) {
   if (!process.env.OPENROUTER_API_KEY) {
     throw new Error('OPENROUTER_API_KEY belum diatur.');
   }
 
-  const dataUrl = `data:${mimeType || 'image/jpeg'};base64,${imageBase64}`;
+  const imageContents = images.map(img => ({
+    type: 'image_url',
+    image_url: { url: `data:${img.mimeType || 'image/jpeg'};base64,${img.base64}` }
+  }));
 
   const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
@@ -121,10 +123,7 @@ async function gradeWithOpenRouter(imageBase64, mimeType, prompt) {
       messages: [
         {
           role: 'user',
-          content: [
-            { type: 'text', text: prompt },
-            { type: 'image_url', image_url: { url: dataUrl } }
-          ]
+          content: [{ type: 'text', text: prompt }, ...imageContents]
         }
       ],
       temperature: 0.1
@@ -172,20 +171,21 @@ app.get('/api/exams/latest', async (req, res) => {
   }
 });
 
-// ENDPOINT 2: Koreksi Foto Lembar Jawaban (Gemini Utama -> OpenRouter Fallback)
+// ENDPOINT 2: Koreksi Foto Multi-Halaman (Gemini Utama -> OpenRouter Fallback)
 app.post('/api/grade', async (req, res) => {
   try {
-    const { imageBase64, mimeType, pgKeys, essayRubrics } = req.body;
-    if (!imageBase64) {
-      return res.status(400).json({ error: 'Gambar lembar jawaban wajib diunggah.' });
+    const { images, pgKeys, essayRubrics } = req.body;
+    if (!images || !Array.isArray(images) || images.length === 0) {
+      return res.status(400).json({ error: 'Minimal 1 gambar lembar jawaban wajib diunggah.' });
     }
 
     const prompt = `
 Anda adalah sistem korektor ujian sekolah otomatis yang sangat teliti.
+Gambar yang dilampirkan adalah ${images.length} halaman berurutan milik SATU siswa yang sama. Gabungkan informasi dari seluruh halaman tersebut.
 Tugas Anda:
-1. Baca identitas siswa (nama dan kelas) jika tertulis di lembar jawaban.
-2. Deteksi jawaban Pilihan Ganda (A/B/C/D/E) yang disilang/dilingkari siswa untuk nomor 1 sampai ${Object.keys(pgKeys).length}. Jika kosong atau ragu, isi "-".
-3. Lakukan OCR tulisan tangan untuk setiap jawaban Esai siswa, lalu berikan skor (0 sampai maxScore) dan alasan penilaian singkat berdasarkan rubrik berikut:
+1. Baca identitas siswa (nama dan kelas) yang tertulis di lembar jawaban.
+2. Deteksi jawaban Pilihan Ganda (A/B/C/D/E) yang disilang/dilingkari siswa untuk nomor 1 sampai ${Object.keys(pgKeys).length} di seluruh halaman. Jika kosong atau ragu, isi "-".
+3. Lakukan OCR tulisan tangan untuk setiap jawaban Esai siswa (termasuk jika jawaban esai bersambung ke halaman berikutnya), lalu berikan skor (0 sampai maxScore) dan alasan penilaian singkat berdasarkan rubrik berikut:
 ${JSON.stringify(essayRubrics, null, 2)}
 
 Kembalikan HANYA JSON valid tanpa teks tambahan, dengan format persis seperti ini:
@@ -208,10 +208,10 @@ Kembalikan HANYA JSON valid tanpa teks tambahan, dengan format persis seperti in
     let providerUsed = 'Gemini (gemini-2.5-flash)';
 
     try {
-      aiResult = await gradeWithGemini(imageBase64, mimeType, prompt);
+      aiResult = await gradeWithGemini(images, prompt);
     } catch (geminiErr) {
       console.warn('Gemini gagal/kuota habis, beralih ke OpenRouter:', geminiErr.message);
-      aiResult = await gradeWithOpenRouter(imageBase64, mimeType, prompt);
+      aiResult = await gradeWithOpenRouter(images, prompt);
       providerUsed = 'OpenRouter Fallback (gemma-3-27b-it:free)';
     }
 
@@ -259,7 +259,6 @@ app.delete('/api/results/:id', async (req, res) => {
   }
 });
 
-// Jalankan listen HANYA saat development lokal (bukan di Vercel)
 if (!process.env.VERCEL) {
   initDB().then(() => {
     app.listen(PORT, () => console.log(`Server berjalan di http://localhost:${PORT}`));
