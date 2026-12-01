@@ -2,8 +2,7 @@ const state = {
   examId: null,
   pgKeys: {},
   essayRubrics: [],
-  currentImageBase64: null,
-  currentMimeType: null,
+  images: [], // Menyimpan array: [{ base64, mimeType, previewUrl }]
   lastGradingDetail: null,
   recapList: []
 };
@@ -109,71 +108,173 @@ document.getElementById('btn-load-sample').addEventListener('click', () => {
 
 // Simpan Kunci & Rubrik ke Backend Database
 document.getElementById('btn-save-exam').addEventListener('click', async () => {
-  const payload = {
-    title: document.getElementById('exam-title').value,
-    subject: document.getElementById('exam-subject').value,
-    pgWeight: Number(document.getElementById('weight-pg').value),
-    essayWeight: Number(document.getElementById('weight-essay').value),
-    kkm: Number(document.getElementById('exam-kkm').value),
-    pgKeys: state.pgKeys,
-    essayRubrics: state.essayRubrics.map((r, i) => ({ ...r, no: i + 1 }))
-  };
+  const btn = document.getElementById('btn-save-exam');
+  btn.disabled = true;
+  btn.textContent = 'Menyimpan...';
 
-  const res = await fetch('/api/exams', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  });
-  const data = await res.json();
-  if (data.success) {
-    state.examId = data.examId;
-    alert('Kunci jawaban & rubrik berhasil disimpan ke database!');
+  try {
+    const payload = {
+      title: document.getElementById('exam-title').value,
+      subject: document.getElementById('exam-subject').value,
+      pgWeight: Number(document.getElementById('weight-pg').value),
+      essayWeight: Number(document.getElementById('weight-essay').value),
+      kkm: Number(document.getElementById('exam-kkm').value),
+      pgKeys: state.pgKeys,
+      essayRubrics: state.essayRubrics.map((r, i) => ({ ...r, no: i + 1 }))
+    };
+
+    const res = await fetch('/api/exams', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (data.success) {
+      state.examId = data.examId;
+      alert('Kunci jawaban & rubrik berhasil disimpan ke database!');
+    } else {
+      alert('Gagal menyimpan: ' + (data.error || 'Terjadi kesalahan'));
+    }
+  } catch (err) {
+    alert('Error koneksi: ' + err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Simpan Kunci & Rubrik ke Database';
   }
 });
 
-// Upload & Preview Foto
-const fileInput = document.getElementById('file-input');
-document.getElementById('btn-pick-file').addEventListener('click', () => fileInput.click());
-
-fileInput.addEventListener('change', e => {
-  const file = e.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    const dataUrl = reader.result;
-    document.getElementById('preview-img').src = dataUrl;
-    document.getElementById('preview-wrapper').classList.remove('hidden');
-    state.currentMimeType = file.type;
-    state.currentImageBase64 = dataUrl.split(',')[1];
-    document.getElementById('btn-process-ai').disabled = false;
-  };
-  reader.readAsDataURL(file);
-});
-
-// Kirim Foto ke Backend untuk Dikoreksi AI
-document.getElementById('btn-process-ai').addEventListener('click', async () => {
-  const statusEl = document.getElementById('ai-status');
-  statusEl.textContent = 'Sedang memindai pilihan ganda & membaca tulisan tangan esai...';
-
-  const res = await fetch('/api/grade', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      imageBase64: state.currentImageBase64,
-      mimeType: state.currentMimeType,
-      pgKeys: state.pgKeys,
-      essayRubrics: state.essayRubrics
-    })
+// Helper Kompresi Gambar Otomatis (Max 1080px agar aman saat kirim multi-halaman ke Vercel)
+function compressImageFile(file, maxDimension = 1080, quality = 0.80) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = event => {
+      const img = new Image();
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > maxDimension || height > maxDimension) {
+          if (width > height) {
+            height = Math.round((height * maxDimension) / width);
+            width = maxDimension;
+          } else {
+            width = Math.round((width * maxDimension) / height);
+            height = maxDimension;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.onerror = reject;
+      img.src = event.target.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
   });
+}
 
-  const json = await res.json();
-  if (!json.success) {
-    statusEl.textContent = 'Error: ' + json.error;
+// Render Galeri Thumbnail Multi-Halaman
+function renderImagePreviews() {
+  const wrapper = document.getElementById('preview-wrapper');
+  const btnClear = document.getElementById('btn-clear-files');
+  const btnProcess = document.getElementById('btn-process-ai');
+
+  if (state.images.length === 0) {
+    wrapper.classList.add('hidden');
+    btnClear.classList.add('hidden');
+    btnProcess.disabled = true;
+    wrapper.innerHTML = '';
     return;
   }
 
-  statusEl.textContent = 'Selesai dikoreksi! Silakan periksa hasilnya di panel kanan.';
-  renderGradingResult(json.data);
+  wrapper.classList.remove('hidden');
+  btnClear.classList.remove('hidden');
+  btnProcess.disabled = false;
+
+  wrapper.innerHTML = state.images.map((img, idx) => `
+    <div class="preview-item">
+      <span class="page-badge">Hal. ${idx + 1}</span>
+      <button class="remove-page-btn" onclick="removeImagePage(${idx})" title="Hapus halaman ini">×</button>
+      <img src="${img.previewUrl}" alt="Halaman ${idx + 1}" />
+    </div>
+  `).join('');
+}
+
+window.removeImagePage = (idx) => {
+  state.images.splice(idx, 1);
+  renderImagePreviews();
+};
+
+// Upload & Preview Foto Multi-Halaman
+const fileInput = document.getElementById('file-input');
+document.getElementById('btn-pick-file').addEventListener('click', () => fileInput.click());
+
+document.getElementById('btn-clear-files').addEventListener('click', () => {
+  state.images = [];
+  fileInput.value = '';
+  renderImagePreviews();
+  document.getElementById('ai-status').textContent = '';
+});
+
+fileInput.addEventListener('change', async e => {
+  const files = Array.from(e.target.files);
+  if (files.length === 0) return;
+
+  const statusEl = document.getElementById('ai-status');
+  statusEl.textContent = `Memproses ${files.length} halaman foto...`;
+
+  try {
+    for (const file of files) {
+      const dataUrl = await compressImageFile(file);
+      state.images.push({
+        base64: dataUrl.split(',')[1],
+        mimeType: 'image/jpeg',
+        previewUrl: dataUrl
+      });
+    }
+    renderImagePreviews();
+    statusEl.textContent = `Total ${state.images.length} halaman siap dikoreksi. Anda bisa menambah halaman lagi jika perlu.`;
+    fileInput.value = '';
+  } catch (err) {
+    statusEl.textContent = 'Gagal membaca gambar: ' + err.message;
+  }
+});
+
+// Kirim Semua Halaman ke Backend untuk Dikoreksi AI (Gemini Utama / OpenRouter Fallback)
+document.getElementById('btn-process-ai').addEventListener('click', async () => {
+  const btnProcess = document.getElementById('btn-process-ai');
+  const statusEl = document.getElementById('ai-status');
+
+  btnProcess.disabled = true;
+  statusEl.textContent = `Sedang memindai ${state.images.length} halaman lembar jawaban dengan AI...`;
+
+  try {
+    const res = await fetch('/api/grade', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        images: state.images.map(img => ({ base64: img.base64, mimeType: img.mimeType })),
+        pgKeys: state.pgKeys,
+        essayRubrics: state.essayRubrics
+      })
+    });
+
+    const json = await res.json();
+    if (!json.success) {
+      statusEl.textContent = 'Error: ' + json.error;
+      return;
+    }
+
+    const providerLabel = json.provider ? ` menggunakan ${json.provider}` : '';
+    statusEl.textContent = `Selesai mengoreksi ${state.images.length} halaman${providerLabel}!`;
+    renderGradingResult(json.data);
+  } catch (err) {
+    statusEl.textContent = 'Gagal terhubung ke server: ' + err.message;
+  } finally {
+    btnProcess.disabled = false;
+  }
 });
 
 function renderGradingResult(aiData) {
@@ -246,35 +347,76 @@ function recalculateTotal() {
   state.lastGradingDetail.computed = { pgScore, essayScore, finalScore };
 }
 
-// Simpan Nilai Siswa ke Database
+// Fungsi Reset Lembar Kerja Koreksi untuk Siswa Berikutnya
+function resetGradingWorkspace() {
+  state.images = [];
+  state.lastGradingDetail = null;
+
+  const fileInputEl = document.getElementById('file-input');
+  if (fileInputEl) fileInputEl.value = '';
+  renderImagePreviews();
+
+  document.getElementById('student-name').value = '';
+  document.getElementById('student-class').value = '';
+  document.getElementById('detail-pg-list').innerHTML = '';
+  document.getElementById('detail-essay-list').innerHTML = '';
+  document.getElementById('grading-result-box').classList.add('hidden');
+
+  const statusEl = document.getElementById('ai-status');
+  statusEl.textContent = 'Nilai tersimpan! Silakan unggah lembar jawaban siswa berikutnya.';
+}
+
+// Simpan Nilai Siswa ke Database & Otomatis Reset Form
 document.getElementById('btn-save-result').addEventListener('click', async () => {
   if (!state.examId) {
     alert('Simpan Kunci & Rubrik pada Tab 1 terlebih dahulu!');
     return;
   }
-  const { correctCount, totalPg, computed, aiData } = state.lastGradingDetail;
-  const kkm = Number(document.getElementById('exam-kkm').value);
+  if (!state.lastGradingDetail) {
+    alert('Belum ada hasil koreksi yang dapat disimpan.');
+    return;
+  }
 
-  const payload = {
-    examId: state.examId,
-    studentName: document.getElementById('student-name').value || 'Tanpa Nama',
-    studentClass: document.getElementById('student-class').value || '-',
-    pgCorrect: correctCount,
-    pgTotal: totalPg,
-    pgScore: computed.pgScore,
-    essayScore: computed.essayScore,
-    finalScore: computed.finalScore,
-    status: computed.finalScore >= kkm ? 'Tuntas' : 'Remedial',
-    detail: aiData
-  };
+  const btnSave = document.getElementById('btn-save-result');
+  btnSave.disabled = true;
+  btnSave.textContent = 'Menyimpan Nilai...';
 
-  const res = await fetch('/api/results', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  });
-  const data = await res.json();
-  if (data.success) alert('Nilai siswa tersimpan ke database!');
+  try {
+    const { correctCount, totalPg, computed, aiData } = state.lastGradingDetail;
+    const kkm = Number(document.getElementById('exam-kkm').value);
+
+    const payload = {
+      examId: state.examId,
+      studentName: document.getElementById('student-name').value || 'Tanpa Nama',
+      studentClass: document.getElementById('student-class').value || '-',
+      pgCorrect: correctCount,
+      pgTotal: totalPg,
+      pgScore: computed.pgScore,
+      essayScore: computed.essayScore,
+      finalScore: computed.finalScore,
+      status: computed.finalScore >= kkm ? 'Tuntas' : 'Remedial',
+      detail: aiData
+    };
+
+    const res = await fetch('/api/results', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+
+    if (data.success) {
+      alert(`Nilai untuk ${payload.studentName} (${payload.finalScore}) berhasil disimpan!`);
+      resetGradingWorkspace();
+    } else {
+      alert('Gagal menyimpan nilai: ' + (data.error || 'Terjadi kesalahan'));
+    }
+  } catch (err) {
+    alert('Error koneksi saat menyimpan nilai: ' + err.message);
+  } finally {
+    btnSave.disabled = false;
+    btnSave.textContent = 'Simpan Nilai ke Rekap Kelas';
+  }
 });
 
 // Muat Tabel Rekap Nilai
@@ -316,5 +458,33 @@ document.getElementById('btn-export-csv').addEventListener('click', () => {
   a.click();
 });
 
+// Auto-Load Paket Ujian Terakhir dari Database saat Halaman Dibuka
+async function loadLatestExam() {
+  try {
+    const res = await fetch('/api/exams/latest');
+    const exam = await res.json();
+    if (exam && exam.id) {
+      state.examId = exam.id;
+      state.pgKeys = exam.pg_keys || {};
+      state.essayRubrics = exam.essay_rubrics || [];
+
+      document.getElementById('exam-title').value = exam.title;
+      document.getElementById('exam-subject').value = exam.subject;
+      document.getElementById('weight-pg').value = exam.pg_weight;
+      document.getElementById('weight-essay').value = exam.essay_weight;
+      document.getElementById('exam-kkm').value = exam.kkm;
+
+      const pgCount = Object.keys(state.pgKeys).length || 10;
+      document.getElementById('pg-count').value = pgCount;
+      renderPgBuilder(pgCount);
+      renderEssayRubrics();
+      return;
+    }
+  } catch (err) {
+    console.warn('Belum ada data ujian tersimpan:', err.message);
+  }
+  renderPgBuilder(10);
+}
+
 // Inisialisasi Awal
-renderPgBuilder(10);
+loadLatestExam();

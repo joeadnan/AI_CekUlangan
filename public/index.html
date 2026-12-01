@@ -84,23 +84,24 @@
       </div>
     </section>
 
-    <!-- TAB 2: PEMINDAIAN & KOREKSI AI -->
+    <!-- TAB 2: PEMINDAIAN & KOREKSI AI (MULTI-HALAMAN) -->
     <section id="tab-grade" class="tab-panel">
       <div class="grid-2">
         <div class="card">
-          <h3>1. Unggah / Foto Lembar Jawaban</h3>
+          <h3>1. Unggah / Foto Lembar Jawaban (Bisa Banyak Halaman)</h3>
           <div class="upload-box" id="drop-zone">
-            <input type="file" id="file-input" accept="image/*" capture="environment" hidden />
-            <p>Klik untuk memilih foto atau ambil gambar dari kamera HP</p>
-            <button id="btn-pick-file" class="btn btn-secondary">Pilih / Ambil Foto</button>
+            <input type="file" id="file-input" accept="image/*" multiple hidden />
+            <p>Pilih 1 atau beberapa halaman lembar jawaban untuk 1 siswa sekaligus (Halaman 1, 2, dst.)</p>
+            <div class="inline-row" style="justify-content:center; margin-top:10px;">
+              <button id="btn-pick-file" class="btn btn-secondary">+ Tambah Halaman Foto</button>
+              <button id="btn-clear-files" class="btn btn-danger hidden">Hapus Semua</button>
+            </div>
           </div>
 
-          <div id="preview-wrapper" class="preview-wrapper hidden">
-            <img id="preview-img" alt="Preview Lembar Jawaban" />
-          </div>
+          <div id="preview-wrapper" class="preview-grid hidden"></div>
 
           <button id="btn-process-ai" class="btn btn-primary full-width" disabled>
-            Proses Koreksi Otomatis dengan AI
+            Proses Koreksi Semua Halaman dengan AI
           </button>
           <p id="ai-status" class="status-text"></p>
         </div>
@@ -126,55 +127,4 @@
               </div>
               <div>
                 <span>Skor Esai</span>
-                <strong id="res-essay-score">0</strong>
-              </div>
-              <div class="highlight">
-                <span>Nilai Akhir</span>
-                <strong id="res-final-score">0</strong>
-              </div>
-            </div>
-
-            <h4>Detail Pilihan Ganda</h4>
-            <div id="detail-pg-list" class="pg-badges"></div>
-
-            <h4>Detail Esai (Dapat Disesuaikan Manual)</h4>
-            <div id="detail-essay-list" class="stack"></div>
-
-            <button id="btn-save-result" class="btn btn-primary full-width">Simpan Nilai ke Rekap Kelas</button>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 3: REKAP NILAI -->
-    <section id="tab-recap" class="tab-panel">
-      <div class="card">
-        <div class="card-header">
-          <h2>Rekapitulasi Nilai Siswa</h2>
-          <button id="btn-export-csv" class="btn btn-secondary">Export Excel (CSV)</button>
-        </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>No</th>
-                <th>Nama Siswa</th>
-                <th>Kelas</th>
-                <th>PG Benar</th>
-                <th>Nilai PG</th>
-                <th>Nilai Esai</th>
-                <th>Nilai Akhir</th>
-                <th>Status</th>
-                <th>Aksi</th>
-              </tr>
-            </thead>
-            <tbody id="recap-tbody"></tbody>
-          </table>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <script src="app.js"></script>
-</body>
-</html>
+                <strong id="

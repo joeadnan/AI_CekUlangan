@@ -1,7 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
-import {fileURLToPath} from 'url';
+import { fileURLToPath } from 'url';
 import { createClient } from '@libsql/client';
 import { GoogleGenAI } from '@google/genai';
 import path from 'path';
@@ -21,9 +21,9 @@ app.use(express.json({ limit: '15mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // Route eksplisit untuk halaman utama
-app.get('/', (req, res)=>{
-    res.sendFile(path.join(__dirname, 'public', 'index.html'));
-})
+app.get('/', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
 
 // Inisialisasi Database (Gunakan Turso Cloud di Vercel, atau /tmp untuk fallback darurat)
 const db = createClient({
@@ -82,6 +82,66 @@ app.use('/api', async (req, res, next) => {
   }
 });
 
+// --- FUNGSI HELPER AI 1: GEMINI API (UTAMA) ---
+async function gradeWithGemini(imageBase64, mimeType, prompt) {
+  if (!process.env.GEMINI_API_KEY) {
+    throw new Error('GEMINI_API_KEY belum diatur.');
+  }
+
+  const response = await ai.models.generateContent({
+    model: 'gemini-2.5-flash',
+    contents: [
+      { inlineData: { data: imageBase64, mimeType: mimeType || 'image/jpeg' } },
+      prompt
+    ],
+    config: { responseMimeType: 'application/json' }
+  });
+
+  return JSON.parse(response.text);
+}
+
+// --- FUNGSI HELPER AI 2: OPENROUTER VISION GRATIS (CADANGAN) ---
+async function gradeWithOpenRouter(imageBase64, mimeType, prompt) {
+  if (!process.env.OPENROUTER_API_KEY) {
+    throw new Error('OPENROUTER_API_KEY belum diatur.');
+  }
+
+  const dataUrl = `data:${mimeType || 'image/jpeg'};base64,${imageBase64}`;
+
+  const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${process.env.OPENROUTER_API_KEY}`,
+      'Content-Type': 'application/json',
+      'HTTP-Referer': 'https://smartgrade-app.vercel.app',
+      'X-Title': 'SmartGrade Koreksi Ulangan'
+    },
+    body: JSON.stringify({
+      model: 'google/gemma-3-27b-it:free',
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: prompt },
+            { type: 'image_url', image_url: { url: dataUrl } }
+          ]
+        }
+      ],
+      temperature: 0.1
+    })
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`OpenRouter HTTP ${response.status}: ${errText}`);
+  }
+
+  const json = await response.json();
+  let rawContent = json.choices?.[0]?.message?.content || '';
+  rawContent = rawContent.replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim();
+  return JSON.parse(rawContent);
+}
+
 // ENDPOINT 1: Simpan / Ambil Kunci Jawaban Ujian
 app.post('/api/exams', async (req, res) => {
   try {
@@ -112,7 +172,7 @@ app.get('/api/exams/latest', async (req, res) => {
   }
 });
 
-// ENDPOINT 2: Koreksi Foto Lembar Jawaban Menggunakan AI Vision
+// ENDPOINT 2: Koreksi Foto Lembar Jawaban (Gemini Utama -> OpenRouter Fallback)
 app.post('/api/grade', async (req, res) => {
   try {
     const { imageBase64, mimeType, pgKeys, essayRubrics } = req.body;
@@ -128,7 +188,7 @@ Tugas Anda:
 3. Lakukan OCR tulisan tangan untuk setiap jawaban Esai siswa, lalu berikan skor (0 sampai maxScore) dan alasan penilaian singkat berdasarkan rubrik berikut:
 ${JSON.stringify(essayRubrics, null, 2)}
 
-Kembalikan HANYA JSON valid dengan format persis seperti ini:
+Kembalikan HANYA JSON valid tanpa teks tambahan, dengan format persis seperti ini:
 {
   "detectedName": "Nama siswa dari kertas atau kosong",
   "detectedClass": "Kelas dari kertas atau kosong",
@@ -144,17 +204,22 @@ Kembalikan HANYA JSON valid dengan format persis seperti ini:
   ]
 }`;
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: [
-        { inlineData: { data: imageBase64, mimeType: mimeType || 'image/jpeg' } },
-        prompt
-      ],
-      config: { responseMimeType: 'application/json' }
-    });
+    let aiResult;
+    let providerUsed = 'Gemini (gemini-2.5-flash)';
 
-    const aiResult = JSON.parse(response.text);
-    res.json({ success: true, data: aiResult });
+    try {
+      aiResult = await gradeWithGemini(imageBase64, mimeType, prompt);
+    } catch (geminiErr) {
+      console.warn('Gemini gagal/kuota habis, beralih ke OpenRouter:', geminiErr.message);
+      aiResult = await gradeWithOpenRouter(imageBase64, mimeType, prompt);
+      providerUsed = 'OpenRouter Fallback (gemma-3-27b-it:free)';
+    }
+
+    res.json({
+      success: true,
+      provider: providerUsed,
+      data: aiResult
+    });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Gagal memproses gambar dengan AI: ' + err.message });
